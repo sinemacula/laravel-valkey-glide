@@ -4,9 +4,12 @@ declare(strict_types = 1);
 
 namespace Tests\Fakes;
 
+use Illuminate\Config\Repository;
+use Illuminate\Foundation\Application;
+use Illuminate\Redis\RedisManager;
 use Illuminate\Support\Collection;
-use Laravel\Pulse\Contracts\Ingest;
 use Laravel\Pulse\Contracts\Storage;
+use Laravel\Pulse\Ingests\RedisIngest;
 
 /**
  * Stand-in for Pulse's own Redis ingest, recording the calls handed to it.
@@ -16,15 +19,25 @@ use Laravel\Pulse\Contracts\Storage;
  *
  * @internal
  */
-final class PulseIngestFake implements Ingest
+final class PulseIngestFake extends RedisIngest
 {
     /** @var list<array{string, mixed}> The calls received, in order, with their argument. */
     public array $calls = [];
 
     /**
+     * Create a new fake, which resolves no connection.
+     *
+     * @return void
+     */
+    public function __construct()
+    {
+        parent::__construct(new RedisManager(new Application, 'fake', []), new Repository);
+    }
+
+    /**
      * Record the items to ingest.
      *
-     * @param  \Illuminate\Support\Collection<int, \Laravel\Pulse\Entry>  $items
+     * @param  \Illuminate\Support\Collection<int, \Laravel\Pulse\Entry|\Laravel\Pulse\Value>  $items
      * @return void
      */
     #[\Override]
