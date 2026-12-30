@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres
 to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0](https://github.com/sinemacula/laravel-valkey-glide/compare/v1.3.1...v1.4.0) (2026-12-30)
+
+
+### Features
+
+* support ext-valkey_glide 1.3.0 ([#166](https://github.com/sinemacula/laravel-valkey-glide/issues/166)) ([b584af5](https://github.com/sinemacula/laravel-valkey-glide/commit/b584af5cc2abcbfd4d7fa58c448e1dd8c0a2a326))
+
 ## [1.3.1](https://github.com/sinemacula/laravel-valkey-glide/compare/v1.3.0...v1.3.1) (2026-11-10)
 
 
