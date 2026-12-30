@@ -57,8 +57,8 @@ final class ValkeyGlideHorizonQueue extends RedisQueue
 
     /**
      * Create the payload of a job in the bulk, as Horizon's push and later do:
-     * a delayed job's payload is created for the queue as it was named, and
-     * prepared before the job is queued.
+     * a delayed job's payload is created for the queue as it was named, or the
+     * default queue, and prepared before the job is queued.
      *
      * @param  object|string  $job
      * @param  mixed  $data
@@ -75,7 +75,7 @@ final class ValkeyGlideHorizonQueue extends RedisQueue
             return $this->createPayload($job, $this->getQueue($queue), $data);
         }
 
-        return (new JobPayload($this->createPayload($job, $queue, $data, $delay)))->prepare($job)->value;
+        return (new JobPayload($this->createPayload($job, $queue ?? $this->default, $data, $delay)))->prepare($job)->value;
     }
 
     /**

@@ -12,6 +12,7 @@ use Illuminate\Support\Collection;
 use Laravel\Pulse\Contracts\Ingest;
 use Laravel\Pulse\Contracts\Storage;
 use Laravel\Pulse\Entry;
+use Laravel\Pulse\Ingests\RedisIngest;
 use Laravel\Pulse\Value;
 use SineMacula\Valkey\Connections\ValkeyGlideConnection;
 use SineMacula\Valkey\Support\Cast;
@@ -43,7 +44,7 @@ final readonly class ValkeyGlideIngest implements Ingest
     /**
      * Create a new GLIDE-aware ingest over Pulse's Redis ingest.
      *
-     * @param  \Laravel\Pulse\Contracts\Ingest  $ingest
+     * @param  \Laravel\Pulse\Ingests\RedisIngest  $ingest
      * @param  \Illuminate\Contracts\Redis\Factory  $redis
      * @param  \Illuminate\Contracts\Config\Repository  $config
      * @return void
@@ -51,7 +52,7 @@ final readonly class ValkeyGlideIngest implements Ingest
     public function __construct(
 
         /** Pulse's Redis ingest, which runs on every other connection. */
-        private Ingest $ingest,
+        private RedisIngest $ingest,
 
         /** The Redis connections Pulse's ingest connection is resolved from. */
         private Factory $redis,

@@ -8,10 +8,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Valkey\Connections\ValkeyGlideConnection;
+use SineMacula\Valkey\Exceptions\CommandException;
 use SineMacula\Valkey\Exceptions\ConnectionException;
 use SineMacula\Valkey\Queue\BulkPush;
 use Tests\Fakes\ValkeyGlideClusterFake;
 use Tests\Fakes\ValkeyGlideFake;
+use Tests\Fakes\ValkeyGlideLastErrorFake;
 
 /**
  * Bulk push test case.
@@ -152,7 +154,7 @@ final class BulkPushTest extends TestCase
         } catch (\LogicException $exception) {
             self::assertSame(
                 'A bulk of jobs cannot be pushed to [queues:default] while a pipeline or transaction is open on its connection,'
-                . ' as GLIDE would run its script outside the batch; nothing was pushed.',
+                . ' as its script would run outside the batch; nothing was pushed.',
                 $exception->getMessage(),
             );
         }
@@ -222,6 +224,33 @@ final class BulkPushTest extends TestCase
 
             self::assertFalse($ran);
             self::assertFalse($bulk->isOpen());
+        }
+    }
+
+    /**
+     * Verify a push whose error GLIDE records throws the bulk's own exception,
+     * with the recorded error as the previous one.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[Test]
+    public function failedPushCarriesTheErrorGlideRecorded(): void
+    {
+        $client = new ValkeyGlideLastErrorFake;
+        $client->willFail('rawcommand', 'WRONGTYPE');
+
+        $bulk = new BulkPush;
+        $bulk->add('job-a');
+
+        try {
+            $bulk->push(new ValkeyGlideConnection($client), 'queues:default');
+            self::fail('Expected the failed push to throw.');
+        } catch (ConnectionException $exception) {
+            self::assertSame('The bulk push to [queues:default] failed; some or all of its jobs may have been pushed.', $exception->getMessage());
+            self::assertInstanceOf(CommandException::class, $exception->getPrevious());
+            self::assertSame('WRONGTYPE', $exception->getPrevious()->getMessage());
         }
     }
 

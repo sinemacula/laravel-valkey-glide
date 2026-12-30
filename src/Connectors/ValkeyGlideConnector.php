@@ -12,6 +12,8 @@ use SineMacula\Valkey\Support\Config;
 /**
  * Builds Laravel Redis connections backed by Valkey GLIDE.
  *
+ * @phpstan-import-type ConnectArguments from \SineMacula\Valkey\Support\Config
+ *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited.
  */
@@ -141,7 +143,7 @@ final readonly class ValkeyGlideConnector implements ConnectorContract
     /**
      * Create and connect the underlying GLIDE client instance.
      *
-     * @param  array<string, mixed>  $arguments
+     * @param  ConnectArguments  $arguments
      * @return \ValkeyGlide
      *
      * @throws \SineMacula\Valkey\Exceptions\ConnectionException

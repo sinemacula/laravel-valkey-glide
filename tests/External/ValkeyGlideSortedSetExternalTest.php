@@ -253,7 +253,7 @@ final class ValkeyGlideSortedSetExternalTest extends TestCase
         self::assertSame($total, $connection->command('zscore', [$destination, 'm']));
         self::assertSame(['m' => $total], $connection->command('zunion', [$keys, $weights, ['withscores' => true]]));
         self::assertSame(['m'], $connection->command('zinter', [$keys, $weights]));
-        self::assertFalse($connection->command('zdiffstore', [$destination, $keys, $weights]));
+        $this->assertRefused($connection, 'zdiffstore', [$destination, $keys, $weights]);
 
         $this->assertProcessCarriesOn($topology);
     }

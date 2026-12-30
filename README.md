@@ -52,7 +52,8 @@ application business code.
 
 - PHP `^8.3`
 - Laravel components with `illuminate/redis` and `illuminate/cache` `^12.45 || ^13.0`
-- `ext-valkey_glide` in runtime environments that use this driver
+- `ext-valkey_glide` 1.1.2, 1.2.0 or 1.3.0 in runtime environments that use this driver; CI tests each of them (see
+  Upgrading ext-valkey_glide for what changes between them)
 
 `ext-valkey_glide` is declared in `suggest` so this package can still be installed in environments that do not run the
 Valkey driver.
@@ -186,8 +187,8 @@ Command execution goes through `ValkeyGlideConnection::command()`.
   `zadd($key, 1, 123)` stores the member `'123'` where GLIDE returned `false`. A score, member or weight with no string
   form, such as an array, throws an `InvalidArgumentException` before anything is sent, inside a batch or outside one.
   `CommandExecuted` carries the strings sent
-- `zincrby()` adds its increment exactly. GLIDE's `zIncrBy()` takes the increment as a float and writes it with six
-  significant digits, so `1.23456789` was added as `1.23457`. A `zincrby()` with a numeric increment is sent as the
+- `zincrby()` adds its increment exactly. GLIDE 1.1.2's `zIncrBy()` takes the increment as a float and writes it with
+  six significant digits, so `1.23456789` was added as `1.23457`. A `zincrby()` with a numeric increment is sent as the
   `ZADD ... INCR` it is equivalent to, with the increment read as a float and sent as phpredis sends it, inside a
   pipeline or transaction too, and returns the new score as a float, as phpredis does. `CommandExecuted` names the
   `zAdd` sent. A `zincrby()` with an increment that is not numeric, or with named arguments, is left to GLIDE
@@ -244,24 +245,26 @@ Because the extension prints every failed command to stderr, Infection stops its
 line, so a test that makes the server refuse a command (an ACL `NOPERM`, for example) fails mutation testing. Fake
 those failures in tests instead.
 
-From 1.2 (in its release candidates), GLIDE records the error of a command that fails and returns `false`, which its
-`getLastError()` reports; a `false` reply, such as a `SETNX` that sets nothing or a `SISMEMBER` that finds nothing,
-records none. On a client that has `getLastError()`, the driver clears the client's last error before each command,
-and a command that returns `false` with an error recorded throws a `SineMacula\Valkey\Exceptions\CommandException`
-carrying GLIDE's message, such as `timed out` or `WRONGTYPE: Operation against a key holding the wrong kind of value`.
-It goes through the retry above and dispatches `CommandFailed` as any error the extension throws does, so a cache
-`get()` that fails throws rather than reading as a miss. `CommandException` is an `UnexpectedValueException`, which the
-driver throws for a failed scan or tag write on 1.1.2, so code that catches those failures catches it too. The error
-stays on the client until the next command clears it, so `Redis::getLastError()` reads it; `getLastError()` and
-`clearLastError()` run on the client without clearing it first, or sending a leftover `UNWATCH` (see WATCH). A pipeline
-or transaction whose `exec()` fails carries the error as its `ConnectionException`'s previous exception (see Failures
-under Pipelines and Transactions). Some failures still return `false`, as GLIDE records nothing for them, unless the
-command's reply is never `false` (see above):
+From 1.2, GLIDE records the error of a command that fails and returns `false`, which its `getLastError()` reports; a
+`false` reply, such as a `SETNX` that sets nothing or a `SISMEMBER` that finds nothing, records none. On a client that
+has `getLastError()`, the driver clears the client's last error before each command, and a command that returns `false`
+with an error recorded throws a `SineMacula\Valkey\Exceptions\CommandException` carrying GLIDE's message, such as `timed
+out` or `WRONGTYPE: Operation against a key holding the wrong kind of value`. It goes through the retry above and
+dispatches `CommandFailed` as any error the extension throws does, so a cache `get()` that fails throws rather than
+reading as a miss. `CommandException` is an `UnexpectedValueException`, which the driver throws for a failed scan or tag
+write on 1.1.2, so code that catches those failures catches it too. The error stays on the client until the next command
+clears it, so `Redis::getLastError()` reads it; `getLastError()` and `clearLastError()` run on the client without
+clearing it first, or sending a leftover `UNWATCH` (see WATCH). A pipeline or transaction whose `exec()` fails carries
+the error as its `ConnectionException`'s previous exception (see Failures under Pipelines and Transactions).
 
-- `rawcommand()`, which runs `EVAL` and `EVALSHA`, `executeRaw()` and phpredis-style `SET` options such as
-  `set($key, $value, 'EX', 60, 'NX')`; its `false` cannot be read as a failure, as a script that returns `false` gives
-  `false` too. `KEYS` and `DBSIZE` go through `rawcommand()` as well, but their replies are never `false`, so they throw
-- a command that fails inside a pipeline or transaction, which gives `false` in its own place in the results
+Scripts and raw commands follow the same rule: `EVAL`, `EVALSHA`, `executeRaw()` and phpredis-style `SET` options such
+as `set($key, $value, 'EX', 60, 'NX')` throw when they fail, while a script that returns `false` or `nil`, or a `SET`
+whose `NX` finds the key, still gives `false`. phpredis throws when it loses the connection but returns `false` for an
+error the server replies with, such as `WRONGTYPE` or `NOSCRIPT`, so code that runs `EVALSHA` and falls back to `EVAL`
+on `false` must catch the `CommandException` instead.
+
+A command GLIDE buffers that fails inside a pipeline or transaction still gives `false` in its own place in the results,
+as GLIDE records nothing for it.
 
 > [!NOTE]
 > In 1.2.x and earlier, a bare `multi()` ... `exec()` on the connection went straight to GLIDE, so a transaction that
@@ -289,6 +292,31 @@ command's reply is never `false` (see above):
 > `UnexpectedValueException`. They now throw a `CommandException`, which is still an `UnexpectedValueException`, so
 > `Cache::put()`, `Cache::increment()` and `Cache::forget()` throw where they returned `false` or `0`. A `dbSize()`
 > that failed aborted the process; it now throws too.
+
+### Upgrading ext-valkey_glide
+
+Moving from 1.1.2 to 1.2.0 or later changes what an application sees when a command fails, with no change to the
+package. While the server cannot be reached:
+
+| Call                                                               | 1.1.2           | 1.2.0 and later |
+|--------------------------------------------------------------------|-----------------|-----------------|
+| `Cache::get()`                                                     | `null` (a miss) | throws          |
+| `Cache::add()`, `Cache::forever()`, `Cache::put()` without a TTL   | `false`         | throws          |
+| `Cache::lock()->get()`                                             | `false`         | throws          |
+| `EVAL`, `EVALSHA`, `executeRaw()`                                  | `false`         | throws          |
+| `Cache::put()` with a TTL, `Cache::increment()`, `Cache::forget()` | throws          | throws          |
+
+They throw a `CommandException`. Code that relied on a cache failing open must catch it, or use Laravel's `failover`
+cache store. Errors the server replies with, such as `WRONGTYPE`, throw the same way. There is no option to restore the
+1.1.2 behavior, as it reads an outage as a missing key or a held lock.
+
+From 1.2.0 an AZ-affinity `read_from` without a `client_az` fails to connect, and the topology checks of idle cluster
+clients no longer need disabling (see Periodic Topology Checks).
+GLIDE also changed some replies the driver passes on as they are, such as `hgetex()` giving `false` rather than `null`
+for a missing field; its [release notes](https://github.com/valkey-io/valkey-glide-php/releases) list them.
+
+1.3.0 publishes its source only as `php_valkey_glide-v1.3.0-src.tgz`, without the `valkey_glide-<version>.tgz` earlier
+releases also had, so update any build that downloads it by that name.
 
 ## Prefix Compatibility
 
@@ -421,12 +449,12 @@ cannot buffer itself:
 - **Empty batches** return `[]` without reaching GLIDE's `exec()`. Horizon runs an empty pipeline on every worker pop,
   and an empty `RedisStore::putMany()` runs an empty transaction on a standalone connection; neither leaves the client
   stuck.
-- **Commands GLIDE runs immediately**: `EVAL`, `EVALSHA` and their `_RO` forms, `SCRIPT`, `FUNCTION`, `PUBLISH`,
-  `PUBSUB`, `rawCommand()` and `executeRaw()` (on the connection or the batch), the search (`FT.*`) commands, the
-  connection password and IAM token methods (`updateConnectionPassword()`, `clearConnectionPassword()` and
-  `refreshIamToken()`), and the client's own methods, such as `getOption()`, `getStatistics()`, `getLastError()` and
-  the OpenTelemetry sampling methods; on a cluster also the keyless `PING`, `ECHO`, `INFO`, `DBSIZE`, `TIME`,
-  `RANDOMKEY`, `FLUSHDB`, `FLUSHALL` and `CLIENT`.
+- **Commands sent immediately**, on every version, as GLIDE 1.1.2 cannot buffer them: `EVAL`, `EVALSHA` and their `_RO`
+  forms, `SCRIPT`, `FUNCTION`, `PUBLISH`, `PUBSUB`, `rawCommand()` and `executeRaw()` (on the connection or the batch),
+  the search (`FT.*`) commands, the connection password and IAM token methods (`updateConnectionPassword()`,
+  `clearConnectionPassword()` and `refreshIamToken()`), and the client's own methods, such as `getOption()`,
+  `getStatistics()`, `getLastError()` and the OpenTelemetry sampling methods; on a cluster also the keyless `PING`,
+  `ECHO`, `INFO`, `DBSIZE`, `TIME`, `RANDOMKEY`, `FLUSHDB`, `FLUSHALL` and `CLIENT`.
   - In a pipeline, what is buffered before such a command is sent first, then the command runs on its own and its
     result takes its place in the list, so the results stay in call order; it costs extra round trips. What the event
     listeners of that send, or of the command, run on the same connection is sent at once and takes no place in the
@@ -602,7 +630,8 @@ the string name and the integer constant are accepted):
 | `az_affinity`                      | `2`   | Reads prefer replicas in the same AZ as `client_az`     |
 | `az_affinity_replicas_and_primary` | `3`   | Same-AZ affinity across replicas and the primary        |
 
-`client_az` is required for the AZ-affinity strategies.
+`client_az` is required for the AZ-affinity strategies: from `ext-valkey_glide` 1.2.0 a connection without one throws,
+where 1.1.2 fell back to `prefer_replica`.
 
 Replica reads are eventually consistent: a read can miss a write the replica has not received yet. Cache tag flushes
 and `cache:prune-stale-tags` read the primary instead (see Cache Tags).
@@ -795,7 +824,7 @@ arguments and return `false` without one, so a call without one takes the route 
 the keys on every primary and returns their sum, `randomKey()` returns a key from one of the primaries, and `time()`
 and `echo($message)` run on a random node. A call with more arguments takes the first as its route, as phpredis'
 `RedisCluster` methods do, and is sent unchanged. `dbSize()` is sent as a raw `DBSIZE` on that route, as it is on a
-standalone connection, because GLIDE's own `dbSize()` aborts the process when the command fails
+standalone connection, because GLIDE 1.1.2's own `dbSize()` aborts the process when the command fails
 ([valkey-io/valkey-glide-php#384](https://github.com/valkey-io/valkey-glide-php/issues/384)). Each node reports only
 itself to `INFO`, so a bare `info()` throws an `InvalidArgumentException` before anything is sent; pass a route, as in
 `info('randomNode')` or `info('randomNode', 'memory')`.
@@ -845,8 +874,9 @@ standalone connections, whose `connect()` has no such parameter.
 > [!WARNING]
 > In `ext-valkey_glide` 1.1.2, an unset or `enabled` value sends the GLIDE core a zero-second check interval instead of
 > its 60-second default, so every idle cluster client re-checks the topology continuously and burns CPU
-> ([valkey-glide-php#344](https://github.com/valkey-io/valkey-glide-php/issues/344)). Until a release includes the fix,
-> set `'periodic_checks' => 'disabled'` on cluster connections.
+> ([valkey-glide-php#344](https://github.com/valkey-io/valkey-glide-php/issues/344)). Set
+> `'periodic_checks' => 'disabled'` on cluster connections that run on 1.1.2. 1.2.0 fixes it, so later versions can
+> keep the default.
 
 ### Laravel Horizon
 
@@ -947,10 +977,11 @@ batch, a `false` reply throws an `UnexpectedValueException` naming the command a
 flush, a lost tag record or a partial prune as success. This includes server errors that phpredis would let pass, such
 as `WRONGTYPE` on a tag's key. A failed `DEL`, `ZREM` or `ZREMRANGEBYSCORE` throws the connection's `CommandException`
 instead, as their replies are never `false`. From 1.2 the connection throws GLIDE's recorded error, as a
-`CommandException`, which is an `UnexpectedValueException` too (see Runtime Behavior).
+`CommandException`, which is an `UnexpectedValueException` too (see Runtime Behavior), except for a page of a scan on a
+standalone connection: it is sent in a pipeline, where GLIDE records nothing, so it throws the plain exception.
 
 The scans of `flush()` and `cache:prune-stale-tags` read the primary whatever the connection's `read_from`, so an entry
-tagged moments before a flush is still flushed.
+tagged moments before a flush is still flushed. On a standalone connection each page is one round trip.
 
 The connection prefixes the keys these paths use: `ZREMRANGEBYSCORE`, `ZREMRANGEBYRANK`, `ZREVRANGEBYSCORE` and
 `ZREVRANK`, and the key (only) of `ZSCAN`, `SSCAN` and `HSCAN`. Earlier releases sent those seven commands unprefixed,
@@ -1001,10 +1032,9 @@ do {
   `UnexpectedValueException`, on a cluster as on a standalone server.
 - On a standalone server the user running a tag `flush()` needs `EVAL` permission (the `@scripting` ACL category), as
   with Laravel's own flush over phpredis and Predis. Earlier releases flushed with `DEL` and `ZREM` only, so a user
-  denied `EVAL`, or a server with `EVAL` disabled, could flush; now the refused script comes back as `false` and the
-  flush throws an `UnexpectedValueException` naming `EVAL` before any entry is deleted. With 1.1.2 GLIDE reports the
-  refusal only as `false`, the reply of every other failure, so the flush cannot tell it apart and does not fall back
-  to `DEL` and `ZREM`. A flush on a cluster sends no script.
+  denied `EVAL`, or a server with `EVAL` disabled, could flush; now the flush throws an `UnexpectedValueException`
+  before any entry is deleted, naming `EVAL` on 1.1.2 and carrying the server's error from 1.2. It does not fall back
+  to `DEL` and `ZREM`, as 1.1.2 cannot tell the refusal from any other failure. A flush on a cluster sends no script.
 
 ## Laravel Pulse
 
@@ -1048,8 +1078,9 @@ Keep the database index at `0` - cluster mode exposes only database 0. When usin
 security group allows both port 6379 (read/write) and 6380 (read-only).
 
 With `ext-valkey_glide` 1.1.2, idle cluster clients use about 5% of a CPU core each against ElastiCache Serverless
-unless periodic checks are disabled (see Periodic Topology Checks). Serverless serves the whole keyspace behind one
-endpoint, and GLIDE still refreshes slots when it receives a `MOVED` redirect.
+unless periodic checks are disabled, as above; 1.2.0 and later do not need it (see Periodic Topology Checks).
+Serverless serves the whole keyspace behind one endpoint, and GLIDE still refreshes slots when it receives a `MOVED`
+redirect.
 
 ## IAM Authentication
 
@@ -1132,6 +1163,8 @@ The external suite reads connection details from optional environment variables:
 - `VALKEY_GLIDE_TEST_TLS`
 - `VALKEY_GLIDE_TEST_USERNAME`
 - `VALKEY_GLIDE_TEST_PASSWORD`
+- `VALKEY_GLIDE_TEST_REPLICA_HOST` and `VALKEY_GLIDE_TEST_REPLICA_PORT`: a replica of that server; the case that checks
+  cache tag scans read the primary is skipped when either is unset
 - `VALKEY_GLIDE_TEST_CLUSTER_HOST` and `VALKEY_GLIDE_TEST_CLUSTER_PORT`: a seed node of a Valkey/Redis cluster; the
   cluster cases are skipped when either is unset
 
@@ -1141,8 +1174,8 @@ cluster, and delete it after the test; they are skipped when the cluster refuses
 The TLS and credential variables apply to the standalone server only: the cluster cases connect without TLS or
 credentials, so they need a cluster that accepts plain, unauthenticated connections.
 
-CI runs the external suite against a standalone server and a three-node cluster (the `external` job in
-`.github/workflows/tests.yml`).
+CI runs the external suite on `ext-valkey_glide` 1.1.2, 1.2.0 and 1.3.0, against a standalone server with a replica and a
+three-node cluster (the `external` job in `.github/workflows/tests.yml`).
 
 All available Composer scripts:
 

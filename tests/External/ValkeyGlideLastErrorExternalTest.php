@@ -152,6 +152,79 @@ final class ValkeyGlideLastErrorExternalTest extends TestCase
     }
 
     /**
+     * Verify a script or raw command the server refuses throws the error GLIDE
+     * records.
+     *
+     * @param  string  $topology
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[DataProvider('topologies')]
+    #[Test]
+    public function rawCommandTheServerRefusesThrowsTheRecordedError(string $topology): void
+    {
+        $connection = $this->connectTo($topology);
+
+        $this->skipUnlessGlideRecordsErrors($connection);
+
+        $key = $this->uniqueName('last-error');
+
+        $connection->command('set', [$key, 'value']);
+
+        $calls = [
+            '@user_script' => static fn (): mixed => $connection->command('eval', ['return redis.call(\'LPUSH\', KEYS[1], \'a\')', 1, $key]),
+            'NOSCRIPT'     => static fn (): mixed => $connection->command('evalsha', [str_repeat('a', 40), 1, $key]),
+            'WRONGTYPE'    => static fn (): mixed => $connection->executeRaw(['LPUSH', $key, 'a']),
+        ];
+
+        try {
+            foreach ($calls as $message => $call) {
+                try {
+                    $call();
+                    self::fail(sprintf('Expected a %s error.', $message));
+                } catch (CommandException $exception) {
+                    self::assertStringContainsString($message, $exception->getMessage());
+                }
+            }
+        } finally {
+            $connection->command('del', [$key]);
+            $connection->disconnect();
+        }
+    }
+
+    /**
+     * Verify the false or nil a script or raw command replies with is returned,
+     * even after a command that failed.
+     *
+     * @param  string  $topology
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[DataProvider('topologies')]
+    #[Test]
+    public function falseRawRepliesAreReturnedAsReplies(string $topology): void
+    {
+        $connection = $this->connectTo($topology);
+        $key        = $this->uniqueName('last-error');
+
+        $connection->command('set', [$key, 'value']);
+
+        try {
+            $this->assertRefused($connection, 'eval', ['return redis.call(\'LPUSH\', KEYS[1], \'a\')', 1, $key]);
+
+            self::assertFalse($connection->command('eval', ['return false', 1, $key]));
+            self::assertFalse($connection->command('eval', ['return nil', 1, $key]));
+            self::assertFalse($connection->command('set', [$key, 'other', 'EX', 60, 'NX']));
+            self::assertFalse($connection->executeRaw(['GET', $key . ':missing']));
+        } finally {
+            $connection->command('del', [$key]);
+            $connection->disconnect();
+        }
+    }
+
+    /**
      * Verify a watched transaction aborted by a change to a watched key still
      * returns false, as GLIDE records no error for the abort.
      *

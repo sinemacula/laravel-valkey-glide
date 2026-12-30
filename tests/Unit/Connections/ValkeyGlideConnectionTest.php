@@ -1211,8 +1211,7 @@ final class ValkeyGlideConnectionTest extends TestCase
 
     /**
      * Verify a raw command whose reply is never false throws for a false reply
-     * on a client with the last-error API, as GLIDE records no error for raw
-     * commands.
+     * on a client with the last-error API that recorded no error for it.
      *
      * @return void
      *
@@ -8337,6 +8336,100 @@ final class ValkeyGlideConnectionTest extends TestCase
     }
 
     /**
+     * Verify a client that queues raw commands is sent a raw ZSCAN in the
+     * pipeline, as GLIDE 1.3 refuses its own there, and gives the raw page's
+     * cursor and members, whatever their form.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[Test]
+    public function standaloneZscanOnPrimaryIsRawWhereRawCommandsAreQueued(): void
+    {
+        $client = new ValkeyGlideLastErrorFake;
+        $client->willReturn('rawcommand', ['18446744073709551615', ['a', '1', '42', '-1']]);
+
+        $connection = new ValkeyGlideConnection($client, null, ['prefix' => 'app:']);
+
+        self::assertSame(['18446744073709551615', ['a', '42']], $connection->zscanOnPrimary(self::SCANNED_KEY, '7', 1000));
+        self::assertSame(['pipeline', 'rawcommand', 'exec'], $client->callOrder());
+        self::assertSame([['ZSCAN', 'app:' . self::SCANNED_KEY, '7', 'COUNT', 1000]], $client->callsFor('rawcommand'));
+        self::assertFalse($client->isBatching());
+
+        $client->willReturn('rawcommand', ['9', []]);
+
+        self::assertSame(['9', []], $connection->zscanOnPrimary(self::SCANNED_KEY, '7', 1000));
+    }
+
+    /**
+     * Verify a client that queues raw commands is sent a raw SCAN in the
+     * pipeline, without a COUNT of zero, which the server refuses.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[Test]
+    public function standaloneScanOnPrimaryIsRawWhereRawCommandsAreQueued(): void
+    {
+        $client = new ValkeyGlideLastErrorFake;
+        $client->willReturn('rawcommand', ['42', ['k1', '7']]);
+
+        $connection = new ValkeyGlideConnection($client);
+
+        self::assertSame(['42', ['k1', '7']], $connection->scanOnPrimary('3', 'tag:*', 1, 'zset'));
+        self::assertSame(['42', ['k1', '7']], $connection->scanOnPrimary('3', 'tag:*', 0, 'zset'));
+        self::assertSame(['pipeline', 'rawcommand', 'exec', 'pipeline', 'rawcommand', 'exec'], $client->callOrder());
+        self::assertSame([
+            ['SCAN', '3', 'MATCH', 'tag:*', 'COUNT', 1, 'TYPE', 'zset'],
+            ['SCAN', '3', 'MATCH', 'tag:*', 'TYPE', 'zset'],
+        ], $client->callsFor('rawcommand'));
+    }
+
+    /**
+     * Provide raw replies that are not a ZSCAN page.
+     *
+     * @return iterable<string, array{mixed}>
+     */
+    public static function malformedZscanReplies(): iterable
+    {
+        yield 'a failure' => [false];
+
+        yield 'an empty reply' => [[]];
+
+        yield 'a cursor that is not scalar' => [[['0'], []]];
+
+        yield 'a page that is not a list' => [['0', 'm']];
+
+        yield 'a member that is not scalar' => [['0', ['a', '1', ['b'], '2']]];
+
+        yield 'a cursor that is missing' => [[1 => ['a', '1']]];
+    }
+
+    /**
+     * Verify a queued raw reply that is not a page throws, rather than reading
+     * as an empty page.
+     *
+     * @param  mixed  $reply
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[DataProvider('malformedZscanReplies')]
+    #[Test]
+    public function standaloneScanOnPrimaryThrowsForARawReplyThatIsNotAPage(mixed $reply): void
+    {
+        $client = new ValkeyGlideLastErrorFake;
+        $client->willReturn('rawcommand', $reply);
+
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('Expected array response from scan on [tag:*], received [bool].');
+
+        (new ValkeyGlideConnection($client))->scanOnPrimary('3', 'tag:*', 10, 'zset');
+    }
+
+    /**
      * Provide failed pipelines of one command, with the calls each reaches the
      * client with.
      *
@@ -8478,24 +8571,6 @@ final class ValkeyGlideConnectionTest extends TestCase
         self::assertSame([
             [['type' => 'primarySlotKey', 'key' => 'app:' . self::SCANNED_KEY], 'ZSCAN', 'app:' . self::SCANNED_KEY, '0', 'COUNT', 1000],
         ], $client->callsFor('rawcommand'));
-    }
-
-    /**
-     * Provide raw replies that are not a ZSCAN page.
-     *
-     * @return iterable<string, array{mixed}>
-     */
-    public static function malformedZscanReplies(): iterable
-    {
-        yield 'a failure' => [false];
-
-        yield 'an empty reply' => [[]];
-
-        yield 'a cursor that is not scalar' => [[['0'], []]];
-
-        yield 'a page that is not a list' => [['0', 'm']];
-
-        yield 'a member that is not scalar' => [['0', ['a', '1', ['b'], '2']]];
     }
 
     /**
