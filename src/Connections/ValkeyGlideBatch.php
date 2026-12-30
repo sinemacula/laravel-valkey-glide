@@ -235,8 +235,8 @@ final readonly class ValkeyGlideBatch
     /**
      * Run a raw command, as `executeRaw()` on the connection does.
      *
-     * GLIDE cannot buffer a raw command, so it runs in call order, after what
-     * the batch has buffered; a transaction refuses it.
+     * GLIDE 1.1.2 cannot buffer a raw command, so on every version it runs in
+     * call order, after what the batch has buffered; a transaction refuses it.
      *
      * @param  array<array-key, mixed>  $parameters
      * @return self

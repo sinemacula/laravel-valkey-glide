@@ -66,6 +66,12 @@ final class ValkeyGlidePrimaryScanExternalTest extends TestCase
         }
 
         try {
+            $before = self::callsTo($primary, 'zcard');
+
+            $connection->command('zcard', [$key]);
+
+            self::assertSame($before, self::callsTo($primary, 'zcard'), 'An ordinary read must go to the replica.');
+
             $before          = self::callsTo($primary, 'zscan');
             [$pages, $found] = self::scanAll(static fn (string $cursor): array => $connection->zscanOnPrimary($key, $cursor, self::PAGE));
 

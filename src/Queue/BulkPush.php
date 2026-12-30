@@ -53,7 +53,7 @@ final class BulkPush
 
     /** @var string Message for a bulk push refused while its connection has a batch open. */
     private const string BATCH_OPEN_MESSAGE = 'A bulk of jobs cannot be pushed to [%s] while a pipeline or transaction is open on its connection,'
-        . ' as GLIDE would run its script outside the batch; nothing was pushed.';
+        . ' as its script would run outside the batch; nothing was pushed.';
 
     /** @var string Message for a bulk push that failed. */
     private const string FAILED_MESSAGE = 'The bulk push to [%s] failed; some or all of its jobs may have been pushed.';

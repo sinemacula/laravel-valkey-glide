@@ -2597,8 +2597,8 @@ final class ValkeyGlideConnection extends Connection
      * Count the keys with a raw DBSIZE, on the route a cluster call carries or
      * the one GLIDE gives it.
      *
-     * GLIDE's dbSize() aborts the process when the command fails, as it frees a
-     * buffer on the stack (valkey-glide-php#384), so it is sent through
+     * GLIDE 1.1.2's dbSize() aborts the process when the command fails, as it
+     * frees a buffer on the stack (valkey-glide-php#384), so it is sent through
      * rawcommand, which takes the same routes and returns false instead.
      *
      * @param  array<array-key, mixed>  $parameters
@@ -2658,8 +2658,8 @@ final class ValkeyGlideConnection extends Connection
      * set() cannot take or refuses, as in `set($key, $value, 'EX', 60, 'NX')`
      * or `set($key, $value, 'NX')`. GLIDE has no `keys()`, which Laravel's
      * Redis queue calls to list its queues on any connection but a phpredis
-     * cluster connection. GLIDE would write an INCRBYFLOAT or HINCRBYFLOAT
-     * increment with six significant digits.
+     * cluster connection. GLIDE 1.1.2 would write an INCRBYFLOAT or
+     * HINCRBYFLOAT increment with six significant digits.
      *
      * @param  string  $method
      * @param  array<array-key, mixed>  $parameters

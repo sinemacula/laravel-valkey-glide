@@ -154,7 +154,7 @@ final class BulkPushTest extends TestCase
         } catch (\LogicException $exception) {
             self::assertSame(
                 'A bulk of jobs cannot be pushed to [queues:default] while a pipeline or transaction is open on its connection,'
-                . ' as GLIDE would run its script outside the batch; nothing was pushed.',
+                . ' as its script would run outside the batch; nothing was pushed.',
                 $exception->getMessage(),
             );
         }
