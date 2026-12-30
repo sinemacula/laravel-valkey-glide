@@ -10,6 +10,32 @@ use SineMacula\Valkey\Enums\ReadFrom;
 /**
  * Normalize Laravel Redis config arrays into Valkey GLIDE connect arguments.
  *
+ * @phpstan-type OptionalArguments array{
+ *     database_id?: int,
+ *     client_name?: string,
+ *     read_from?: int,
+ *     client_az?: string,
+ *     context?: array<array-key, mixed>|resource,
+ *     request_timeout?: int,
+ *     advanced_config?: array<string, int>,
+ *     reconnect_strategy?: array<string, int>,
+ *     lazy_connect?: bool,
+ * }
+ * @phpstan-type ConnectArguments array{
+ *     addresses: array<int, array{host: string, port: int}>,
+ *     use_tls?: bool,
+ *     credentials?: array<string, mixed>,
+ *     database_id?: int,
+ *     client_name?: string,
+ *     read_from?: int,
+ *     client_az?: string,
+ *     context?: array<array-key, mixed>|resource,
+ *     request_timeout?: int,
+ *     advanced_config?: array<string, int>,
+ *     reconnect_strategy?: array<string, int>,
+ *     lazy_connect?: bool,
+ * }
+ *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited.
  */
@@ -52,7 +78,7 @@ final class Config
      * Build GLIDE connect arguments for a single endpoint.
      *
      * @param  array<string, mixed>  $config
-     * @return array<string, mixed>
+     * @return ConnectArguments
      *
      * @throws \InvalidArgumentException
      */
@@ -152,7 +178,7 @@ final class Config
      * lazy_connect are kept; only null is treated as absent.
      *
      * @param  array<string, mixed>  $config
-     * @return array<string, mixed>
+     * @return OptionalArguments
      *
      * @throws \InvalidArgumentException
      */

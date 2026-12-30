@@ -277,7 +277,7 @@ final class ConfigTest extends TestCase
                 'password' => 'secret',
                 'username' => 'cache-user',
             ],
-            $arguments['credentials'],
+            $arguments['credentials'] ?? null,
         );
     }
 
@@ -298,7 +298,7 @@ final class ConfigTest extends TestCase
             ],
         ]);
 
-        self::assertTrue($arguments['use_tls']);
+        self::assertTrue($arguments['use_tls'] ?? null);
         self::assertSame(
             [
                 'username'  => 'iam-user',
@@ -309,7 +309,7 @@ final class ConfigTest extends TestCase
                     'refreshIntervalSeconds' => 120,
                 ],
             ],
-            $arguments['credentials'],
+            $arguments['credentials'] ?? null,
         );
     }
 
@@ -349,7 +349,7 @@ final class ConfigTest extends TestCase
         ]);
 
         self::assertArrayNotHasKey('use_tls', $arguments);
-        self::assertSame(['password' => 'secret'], $arguments['credentials']);
+        self::assertSame(['password' => 'secret'], $arguments['credentials'] ?? null);
     }
 
     /**
@@ -365,8 +365,8 @@ final class ConfigTest extends TestCase
             'name'     => '  worker-a  ',
         ]);
 
-        self::assertSame(4, $arguments['database_id']);
-        self::assertSame('worker-a', $arguments['client_name']);
+        self::assertSame(4, $arguments['database_id'] ?? null);
+        self::assertSame('worker-a', $arguments['client_name'] ?? null);
     }
 
     /**
@@ -585,7 +585,7 @@ final class ConfigTest extends TestCase
             ],
         ]);
 
-        self::assertSame(45, $arguments['credentials']['iamConfig']['refreshIntervalSeconds']);
+        self::assertSame(45, $arguments['credentials']['iamConfig']['refreshIntervalSeconds'] ?? null);
     }
 
     /**
@@ -605,7 +605,7 @@ final class ConfigTest extends TestCase
             ],
         ]);
 
-        self::assertSame(300, $arguments['credentials']['iamConfig']['refreshIntervalSeconds']);
+        self::assertSame(300, $arguments['credentials']['iamConfig']['refreshIntervalSeconds'] ?? null);
     }
 
     /**
@@ -730,7 +730,7 @@ final class ConfigTest extends TestCase
             'database' => new \SimpleXMLElement('<root>7</root>'),
         ]);
 
-        self::assertSame(7, $arguments['database_id']);
+        self::assertSame(7, $arguments['database_id'] ?? null);
     }
 
     /**
@@ -745,7 +745,7 @@ final class ConfigTest extends TestCase
             'database' => 3.9,
         ]);
 
-        self::assertSame(3, $arguments['database_id']);
+        self::assertSame(3, $arguments['database_id'] ?? null);
     }
 
     /**
@@ -760,7 +760,7 @@ final class ConfigTest extends TestCase
             'database' => 0,
         ]);
 
-        self::assertSame(0, $arguments['database_id']);
+        self::assertSame(0, $arguments['database_id'] ?? null);
     }
 
     /**
@@ -775,7 +775,7 @@ final class ConfigTest extends TestCase
             'database' => '11',
         ]);
 
-        self::assertSame(11, $arguments['database_id']);
+        self::assertSame(11, $arguments['database_id'] ?? null);
     }
 
     /**
@@ -1217,7 +1217,7 @@ final class ConfigTest extends TestCase
             'reconnect_strategy' => ['num_of_retries' => '8', 'factor' => 250],
         ]);
 
-        self::assertSame(['num_of_retries' => 8, 'factor' => 250], $arguments['reconnect_strategy']);
+        self::assertSame(['num_of_retries' => 8, 'factor' => 250], $arguments['reconnect_strategy'] ?? null);
     }
 
     /**

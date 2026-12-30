@@ -75,7 +75,7 @@ final class ValkeyGlideHorizonQueue extends RedisQueue
             return $this->createPayload($job, $this->getQueue($queue), $data);
         }
 
-        return (new JobPayload($this->createPayload($job, $queue, $data, $delay)))->prepare($job)->value;
+        return (new JobPayload($this->createPayload($job, $queue ?? $this->default, $data, $delay)))->prepare($job)->value;
     }
 
     /**
