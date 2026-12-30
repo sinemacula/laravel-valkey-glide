@@ -6,6 +6,7 @@ namespace Tests\External\Concerns;
 
 use SineMacula\Valkey\Connections\ValkeyGlideConnection;
 use SineMacula\Valkey\Connectors\ValkeyGlideConnector;
+use SineMacula\Valkey\Exceptions\CommandException;
 
 /**
  * Connects external tests to the standalone server and the optional cluster
@@ -14,7 +15,8 @@ use SineMacula\Valkey\Connectors\ValkeyGlideConnector;
  * The standalone server is read from VALKEY_GLIDE_TEST_HOST, _PORT, _TLS,
  * _USERNAME and _PASSWORD. The cluster's seed node is read from
  * VALKEY_GLIDE_TEST_CLUSTER_HOST and VALKEY_GLIDE_TEST_CLUSTER_PORT; tests for
- * the cluster topology are skipped when either is unset.
+ * the cluster topology are skipped when either is unset. A replica of the
+ * standalone server is read from VALKEY_GLIDE_TEST_REPLICA_HOST and _PORT.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited.
@@ -138,6 +140,37 @@ trait ConnectsToTestServers
         }
 
         return $config;
+    }
+
+    /**
+     * Assert that the server refuses a command whose false reply GLIDE 1.1.2
+     * cannot tell from a failure: it returns false there, and throws the
+     * recorded error from 1.2.
+     *
+     * @param  \SineMacula\Valkey\Connections\ValkeyGlideConnection  $connection
+     * @param  string  $command
+     * @param  array<array-key, mixed>  $parameters
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    private function assertRefused(ValkeyGlideConnection $connection, string $command, array $parameters): void
+    {
+        if (!method_exists($connection->client(), 'getLastError')) {
+            self::assertFalse($connection->command($command, $parameters));
+
+            return;
+        }
+
+        try {
+            $connection->command($command, $parameters);
+        } catch (CommandException $exception) {
+            self::assertSame($exception->getMessage(), $connection->command('getLastError'));
+
+            return;
+        }
+
+        self::fail(sprintf('Expected the server to refuse %s.', $command));
     }
 
     /**

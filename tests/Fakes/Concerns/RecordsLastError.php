@@ -5,13 +5,14 @@ declare(strict_types = 1);
 namespace Tests\Fakes\Concerns;
 
 /**
- * Emulate the last-error API of ext-valkey_glide 1.2 in the client fakes.
+ * Emulate the last-error API of ext-valkey_glide 1.2 in the client fakes, with
+ * the batch mode of 1.3.
  *
  * From 1.2, GLIDE records the error of a command that fails and returns false
  * on the client, where getLastError() reports it until clearLastError() is
  * called; a later error replaces it, and a command that succeeds leaves it in
- * place. Commands GLIDE buffers in batch mode record nothing until exec(), and
- * raw commands record nothing at all.
+ * place. Commands GLIDE buffers in batch mode record nothing until exec(). A
+ * raw command is buffered too from 1.2, and a scan is refused from 1.3.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited.
@@ -111,6 +112,18 @@ trait RecordsLastError
     }
 
     /**
+     * Record a raw command, then any error configured for it.
+     *
+     * @param  mixed  ...$arguments
+     * @return mixed
+     */
+    #[\Override]
+    public function rawcommand(mixed ...$arguments): mixed
+    {
+        return $this->recordConfiguredError('rawcommand', parent::rawcommand(...$arguments));
+    }
+
+    /**
      * Record a watch(), then any error configured for it.
      *
      * @param  mixed  $key
@@ -145,6 +158,17 @@ trait RecordsLastError
     public function exec(): array|false
     {
         return $this->recordConfiguredError('exec', parent::exec());
+    }
+
+    /**
+     * Queue raw commands in batch mode, and refuse scans there.
+     *
+     * @return bool
+     */
+    #[\Override]
+    protected function queuesRawCommands(): bool
+    {
+        return true;
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types = 1);
 namespace SineMacula\Valkey\Queue;
 
 use SineMacula\Valkey\Connections\ValkeyGlideConnection;
+use SineMacula\Valkey\Exceptions\CommandException;
 use SineMacula\Valkey\Exceptions\ConnectionException;
 
 /**
@@ -16,7 +17,7 @@ use SineMacula\Valkey\Exceptions\ConnectionException;
  * ARGV[1], which counts them, onto the queue in KEYS[1], with a notification
  * for each on KEYS[2], then adds each time and payload after them to the
  * delayed jobs in KEYS[3], in chunks that stay within Lua's unpack() limit. It
- * answers with the number of jobs it pushed; GLIDE returns any error as false.
+ * answers with the number of jobs it pushed.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited.
@@ -142,6 +143,7 @@ final class BulkPush
      *
      * @throws \LogicException
      * @throws \SineMacula\Valkey\Exceptions\ConnectionException
+     * @throws \Throwable
      */
     public function push(ValkeyGlideConnection $connection, string $queue): void
     {
@@ -157,10 +159,15 @@ final class BulkPush
             throw new \LogicException(sprintf(self::BATCH_OPEN_MESSAGE, $queue));
         }
 
-        $pushed = $connection->command('eval', [
-            self::SCRIPT, 3, $queue, $queue . ':notify', $queue . ':delayed', count($this->ready), ...$this->ready, ...$this->delayed,
-        ]);
+        try {
+            $pushed = $connection->command('eval', [
+                self::SCRIPT, 3, $queue, $queue . ':notify', $queue . ':delayed', count($this->ready), ...$this->ready, ...$this->delayed,
+            ]);
+        } catch (CommandException $exception) {
+            throw new ConnectionException(sprintf(self::FAILED_MESSAGE, $queue), previous: $exception);
+        }
 
+        // GLIDE 1.1.2 answers a script that failed with false.
         if ($pushed !== $count) {
             throw new ConnectionException(sprintf(self::FAILED_MESSAGE, $queue));
         }

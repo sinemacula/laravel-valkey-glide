@@ -258,8 +258,9 @@ final class ValkeyGlideHashAndMemberScanExternalTest extends TestCase
 
     /**
      * Verify a member scan of a key of the wrong type throws rather than read
-     * as the empty last page of a completed scan: GLIDE answers it with false
-     * and writes '0' back as the cursor.
+     * as the empty last page of a completed scan: GLIDE answers it with false,
+     * writes '0' back as the cursor and, from 1.2, records the error, which is
+     * thrown.
      *
      * @param  string  $topology
      * @return void
@@ -280,7 +281,11 @@ final class ValkeyGlideHashAndMemberScanExternalTest extends TestCase
                 self::memberScan($connection, $method, $key, '0', ['match' => '*']);
                 self::fail(sprintf('Expected %s of a string to throw.', $method));
             } catch (\UnexpectedValueException $exception) {
-                self::assertSame(sprintf('Expected array response from %s on [%s], received [bool].', $method, $key), $exception->getMessage());
+                $expected = method_exists($connection->client(), 'getLastError')
+                    ? 'WRONGTYPE: Operation against a key holding the wrong kind of value'
+                    : sprintf('Expected array response from %s on [%s], received [bool].', $method, $key);
+
+                self::assertSame($expected, $exception->getMessage());
             }
         }
     }

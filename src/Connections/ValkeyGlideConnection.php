@@ -757,6 +757,8 @@ final class ValkeyGlideConnection extends Connection
      * @return mixed
      *
      * @throws \Throwable
+     *
+     * @phpstan-impure
      */
     #[\Override]
     public function command(mixed $method, array $parameters = []): mixed
@@ -873,8 +875,8 @@ final class ValkeyGlideConnection extends Connection
      * The cache tag upkeep deletes what it scans, and a replica can lag the
      * primary or, with several replicas, cannot resume another's cursor. On a
      * standalone server the ZSCAN is sent as a pipeline of one command, which
-     * GLIDE always sends to the primary; on a cluster it is sent through
-     * rawcommand to the primary that owns the key's slot.
+     * GLIDE sends to the primary (see inPipelineOfOne()); on a cluster it is
+     * sent through rawcommand to the primary that owns the key's slot.
      *
      * @internal
      *
@@ -890,8 +892,15 @@ final class ValkeyGlideConnection extends Connection
         $parameters = [$key, &$cursor, '*', $count];
 
         $members = $this->runOnPrimary('zscan', $parameters, function (array $parameters) use (&$cursor, $count): mixed {
+            $command = ['ZSCAN', $parameters[0], $cursor, 'COUNT', $count];
+
+            // A key a route cannot carry goes to a random node; see routeKey().
             if ($this->glideClient instanceof \ValkeyGlideCluster) {
-                return $this->clusterZscanMembers($this->glideClient, $parameters[0], $cursor, $count);
+                return self::rawZscanMembers($this->glideClient->rawcommand($this->router->routeKey($parameters[0]), ...$command), $cursor);
+            }
+
+            if ($this->queuesRawCommands()) {
+                return self::rawZscanMembers($this->inPipelineOfOne('rawcommand', $command), $cursor);
             }
 
             $page = $this->inPipelineOfOne('zscan', $parameters);
@@ -918,7 +927,15 @@ final class ValkeyGlideConnection extends Connection
      */
     public function scanOnPrimary(string $cursor, string $pattern, int $count, string $type): array
     {
-        $keys = $this->runOnPrimary('scan', [&$cursor, $pattern, $count, $type], fn (array $parameters): mixed => $this->inPipelineOfOne('scan', $parameters));
+        $keys = $this->runOnPrimary('scan', [&$cursor, $pattern, $count, $type], function (array $parameters) use (&$cursor, $pattern, $count, $type): mixed {
+            if (!$this->queuesRawCommands()) {
+                return $this->inPipelineOfOne('scan', $parameters);
+            }
+
+            $hint = $count > 0 ? ['COUNT', $count] : [];
+
+            return self::rawScanPage($this->inPipelineOfOne('rawcommand', ['SCAN', $cursor, 'MATCH', $pattern, ...$hint, 'TYPE', $type]), $cursor);
+        });
 
         return [$cursor, self::scannedKeys($keys, $pattern)];
     }
@@ -2446,14 +2463,13 @@ final class ValkeyGlideConnection extends Connection
      * cleared before the command, so one left by an earlier call is not taken
      * for its own, and a false reply with an error recorded is thrown, so the
      * retry and the CommandFailed event handle it as any other failure. GLIDE
-     * 1.1.2 records no errors, and raw commands record none on 1.2, so a false
-     * reply with no error recorded is thrown only from a command whose reply is
-     * never false, such as EXISTS or INCRBY, where it can only mean the command
-     * failed; from any other command, such as a GET that finds nothing, it is
-     * returned as it is. A client-local method, getLastError() itself among
-     * them, reaches no server and records nothing, so it runs as it is, leaving
-     * the error in place. The command is sent by the given invoker, if any,
-     * instead of invokeCommand().
+     * 1.1.2 records no errors, so a false reply with no error recorded is
+     * thrown only from a command whose reply is never false, such as EXISTS or
+     * INCRBY, where it can only mean the command failed; from any other
+     * command, such as a GET that finds nothing, it is returned as it is. A
+     * client-local method, getLastError() itself among them, reaches no server
+     * and records nothing, so it runs as it is, leaving the error in place. The
+     * command is sent by the given invoker, if any, instead of invokeCommand().
      *
      * @param  string  $method
      * @param  array<array-key, mixed>  $parameters
@@ -2536,6 +2552,19 @@ final class ValkeyGlideConnection extends Connection
     private function recordsLastError(): bool
     {
         return method_exists($this->glideClient, 'getLastError');
+    }
+
+    /**
+     * Determine whether the client queues a raw command in a pipeline, where
+     * GLIDE 1.1.2 sends it at once.
+     *
+     * GLIDE 1.2 brought this together with getLastError(), which shows it.
+     *
+     * @return bool
+     */
+    private function queuesRawCommands(): bool
+    {
+        return $this->recordsLastError();
     }
 
     /**
@@ -2702,11 +2731,13 @@ final class ValkeyGlideConnection extends Connection
     }
 
     /**
-     * Send a command to a standalone server as a pipeline of one command, which
+     * Send a scan to a standalone server as a pipeline of one command, which
      * GLIDE sends to the primary whatever the connection's read_from.
      *
-     * GLIDE writes a scan's cursor back through its reference when exec() runs.
-     * A command GLIDE refuses buffers nothing, and a command or exec() that
+     * GLIDE 1.3 refuses its own scan methods in a pipeline, so a client that
+     * queues raw commands is sent a raw scan. Earlier ones are sent GLIDE's
+     * own, whose cursor is written back through its reference by exec(). A
+     * command GLIDE refuses buffers nothing, and a command or exec() that
      * throws leaves the client in batch mode, so the pipeline is discarded
      * then.
      *
@@ -2759,36 +2790,47 @@ final class ValkeyGlideConnection extends Connection
     }
 
     /**
-     * Send a cluster ZSCAN through rawcommand to the primary that owns the
-     * key's slot, writing the next cursor back, and give the page's members.
+     * Read the members of a raw ZSCAN reply, which follows each with its score,
+     * writing the next cursor back, or give false when it is not a page.
      *
-     * @param  \ValkeyGlideCluster  $client
-     * @param  mixed  $key
+     * @param  mixed  $reply
      * @param  string  $cursor
-     * @param  int  $count
      * @return array<int, string>|false
      */
-    private function clusterZscanMembers(\ValkeyGlideCluster $client, mixed $key, string &$cursor, int $count): array|false
+    private static function rawZscanMembers(mixed $reply, string &$cursor): array|false
     {
-        // A key a route cannot carry goes to a random node; see routeKey().
-        $reply = $client->rawcommand($this->router->routeKey($key), 'ZSCAN', $key, $cursor, 'COUNT', $count);
+        $page = self::rawScanPage($reply, $cursor);
 
+        return $page !== false ? array_column(array_chunk($page, 2), 0) : false;
+    }
+
+    /**
+     * Read the page of a raw SCAN or ZSCAN reply, writing the next cursor back,
+     * or give false when it is not a page.
+     *
+     * @param  mixed  $reply
+     * @param  string  $cursor
+     * @return false|list<string>
+     */
+    private static function rawScanPage(mixed $reply, string &$cursor): array|false
+    {
         if (!is_array($reply) || !is_scalar($reply[0] ?? null) || !is_array($reply[1] ?? null)) {
             return false;
         }
 
-        $cursor  = (string) $reply[0];
-        $members = [];
+        $page = [];
 
-        foreach (array_column(array_chunk($reply[1], 2), 0) as $member) {
-            if (!is_scalar($member)) {
+        foreach ($reply[1] as $item) {
+            if (!is_scalar($item)) {
                 return false;
             }
 
-            $members[] = (string) $member;
+            $page[] = (string) $item;
         }
 
-        return $members;
+        $cursor = (string) $reply[0];
+
+        return $page;
     }
 
     /**

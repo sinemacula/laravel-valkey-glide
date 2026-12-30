@@ -137,6 +137,17 @@ trait EmulatesBatchMode
     }
 
     /**
+     * Determine whether the fake queues a raw command in batch mode, and
+     * refuses a scan there, which ext-valkey_glide 1.1.2 does not.
+     *
+     * @return bool
+     */
+    protected function queuesRawCommands(): bool
+    {
+        return false;
+    }
+
+    /**
      * Throw the errors ext-valkey_glide 1.1.2 throws for the arguments of its
      * native set(), which takes an options array as its only option argument.
      *
@@ -274,6 +285,10 @@ trait EmulatesBatchMode
      */
     private function runsImmediately(string $method, array $arguments): bool
     {
+        if ($method === 'rawcommand' && $this->queuesRawCommands()) {
+            return false;
+        }
+
         if (in_array($method, self::IMMEDIATE_METHODS, true)) {
             return true;
         }
@@ -411,9 +426,15 @@ trait EmulatesBatchMode
      * @param  string|null  $iterator
      * @param  array{0: string, 1: mixed}  $page
      * @return self
+     *
+     * @throws \RuntimeException
      */
     private function bufferScan(string $method, ?string &$iterator, array $page): self
     {
+        if ($this->queuesRawCommands()) {
+            throw new \RuntimeException('Can\'t call SCAN commands in multi or pipeline mode');
+        }
+
         $pending             = ['cursor' => $page[0]];
         $pending['iterator'] = &$iterator;
 

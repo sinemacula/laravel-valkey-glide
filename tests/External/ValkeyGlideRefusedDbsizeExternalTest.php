@@ -105,7 +105,7 @@ final class ValkeyGlideRefusedDbsizeExternalTest extends TestCase
             $connection->command('dbsize');
             self::fail('A refused DBSIZE must throw.');
         } catch (CommandException $exception) {
-            self::assertMatchesRegularExpression('/^(\[DBSIZE\] failed|NOPERM)/', $exception->getMessage());
+            self::assertMatchesRegularExpression('/^(\[DBSIZE\] failed|NOPERM|PermissionDenied)/', $exception->getMessage());
         }
     }
 

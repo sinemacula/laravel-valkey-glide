@@ -1246,20 +1246,16 @@ final class ValkeyGlidePipelineExternalTest extends TestCase
     {
         $connection = $this->connect($topology, ['direct', 'float', 'decimal', 'exponent', 'digits']);
 
-        self::assertFalse($connection->command('set', ['direct', 'v', 'EX', 1.9, 'NX']));
+        $this->assertRefused($connection, 'set', ['direct', 'v', 'EX', 1.9, 'NX']);
+
+        $this->assertRefusedInPipeline($connection, ['float', 'v', 'EX', 1.9, 'NX']);
+        $this->assertRefusedInPipeline($connection, ['decimal', 'v', 'EX', '7.5']);
+        $this->assertRefusedInPipeline($connection, ['exponent', 'v', 'EX', '1e3']);
 
         $executed = $this->recordExecutedCommands($connection);
 
-        $results = $connection->pipeline(static function (ValkeyGlideBatch $pipe): void {
-            $pipe->set('float', 'v', 'EX', 1.9, 'NX');
-            $pipe->set('decimal', 'v', 'EX', '7.5');
-            $pipe->set('exponent', 'v', 'EX', '1e3');
-            $pipe->set('digits', 'v', 'EX', '60');
-            $pipe->ttl('digits');
-        });
-
-        self::assertSame([false, false, false, true, 60], $results);
-        self::assertSame(['set', 'set', 'set', 'pipeline'], $executed->getArrayCopy());
+        self::assertSame([true, 60], $connection->pipeline(static fn (ValkeyGlideBatch $pipe) => $pipe->set('digits', 'v', 'EX', '60')->ttl('digits')));
+        self::assertSame(['pipeline'], $executed->getArrayCopy());
 
         foreach (['direct', 'float', 'decimal', 'exponent'] as $key) {
             self::assertSame(-2, $connection->command('pttl', [$key]), $key);
@@ -1931,14 +1927,10 @@ final class ValkeyGlidePipelineExternalTest extends TestCase
         $connection = $this->connect($topology, ['direct', 'relative', 'unix']);
         $unix       = time() + 100;
 
-        self::assertFalse($connection->command('set', ['direct', 'v', 'EX', 60, 'PX', 100000]));
+        $this->assertRefused($connection, 'set', ['direct', 'v', 'EX', 60, 'PX', 100000]);
 
-        $results = $connection->pipeline(static function (ValkeyGlideBatch $pipe) use ($unix): void {
-            $pipe->set('relative', 'v', 'EX', 60, 'PX', 100000);
-            $pipe->set('unix', 'v', 'PX', 5000, 'EXAT', $unix);
-        });
-
-        self::assertSame([false, false], $results);
+        $this->assertRefusedInPipeline($connection, ['relative', 'v', 'EX', 60, 'PX', 100000]);
+        $this->assertRefusedInPipeline($connection, ['unix', 'v', 'PX', 5000, 'EXAT', $unix]);
 
         foreach (['direct', 'relative', 'unix'] as $key) {
             self::assertSame(-2, $connection->command('pttl', [$key]), $key);
@@ -2170,6 +2162,38 @@ final class ValkeyGlidePipelineExternalTest extends TestCase
                 self::assertSame('v', $connection->get($key), sprintf('%s: %s', $label, $key));
             }
         }
+    }
+
+    /**
+     * Assert that the server refuses a SET a pipeline sends at once: its place
+     * in the results is false on GLIDE 1.1.2, and from 1.2 the error GLIDE
+     * records ends the pipeline.
+     *
+     * @param  \SineMacula\Valkey\Connections\ValkeyGlideConnection  $connection
+     * @param  list<mixed>  $parameters
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    private function assertRefusedInPipeline(ValkeyGlideConnection $connection, array $parameters): void
+    {
+        $send = static fn (): mixed => $connection->pipeline(static fn (ValkeyGlideBatch $pipe) => $pipe->__call('set', $parameters)->__call('ping', []));
+
+        if (!method_exists($connection->client(), 'getLastError')) {
+            self::assertSame([false, true], $send());
+
+            return;
+        }
+
+        try {
+            $send();
+        } catch (CommandException) {
+            self::assertFalse($connection->hasOpenBatch());
+
+            return;
+        }
+
+        self::fail('Expected the refused SET to end the pipeline.');
     }
 
     /**
